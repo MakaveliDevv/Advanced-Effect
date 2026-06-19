@@ -1,0 +1,54 @@
+// Tells unity which function will be dispatching from C#
+// Equivalent as start or update method but this runs on the GPU 
+#pragma kernel MoveAgents 
+
+// Data layout for a single agent
+// Flat block of memory the GPU can process in paralel
+struct CrowdAgent 
+{
+    float2 position;
+    float2 velocity;
+    float maxSpeed;
+    float speed01;
+};
+
+// Structured buffer that contains all of our agents
+RWStructuredBuffer<CrowdAgent> agents;
+
+int agentCount;
+float deltaTime;
+float2 targetPosition;
+
+// Define kernel function
+// Attribute that defines how many threads exist in a single thread group
+// Each group contains 256 thread and we map 1 agent to 1 thread
+// id: gives each thread a unique global index across the entire dispatch
+[numthreads(256, 1, 1)] 
+void MoveAgents(uint3 id : SV_DispatchThreadID) 
+{
+    uint index = id.x;
+    if(index >= agentCount) return;
+
+    CrowdAgent agent = agents[index];
+
+    float2 toTarget = targetPosition - agent.position;
+    float distance = length(toTarget);
+
+    if(distance > 0.1) 
+    {
+        float2 desired = normalize(toTarget) * agent.maxSpeed;
+        agent.velocity = lerp(agent.velocity, desired, 0.05);
+    }
+    else 
+    {
+        agent.velocity = float2(0.0, 0.0);
+    }
+
+    float speed = length(agent.velocity);
+    float targetSpeed01 = saturate(speed / agent.maxSpeed);
+    agent.speed01 = targetSpeed01;
+
+    agent.position += agent.velocity * deltaTime;
+
+    agents[index] = agent;
+}
